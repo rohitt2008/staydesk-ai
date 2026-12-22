@@ -103,6 +103,21 @@ const server = createServer(async (req, res) => {
     res.writeHead(missing ? 404 : 500).end();
   }
 });
-server.listen(port, process.env.HOST || "127.0.0.1", () =>
+const host = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+server.listen(port, host, () =>
   console.log("StayDesk listening on port " + port),
 );
+
+let draining = false;
+function shutdown() {
+  if (draining) return;
+  draining = true;
+  const deadline = setTimeout(() => server.closeAllConnections(), 20000);
+  deadline.unref();
+  server.close(() => {
+    clearTimeout(deadline);
+    db.sqlite.close();
+  });
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
