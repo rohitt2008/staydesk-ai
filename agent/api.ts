@@ -277,15 +277,22 @@ export async function endpoint(request: Request, db: SQL, env: Credentials) {
     Response.json({ error }, { status });
   if (
     request.headers.get("sec-fetch-site") === "cross-site" ||
-    !request.headers.get("content-type")?.startsWith("application/json")
+    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+      "application/json"
   )
     return bad("Request rejected", 403);
   if (+(request.headers.get("content-length") || 0) > 4096)
     return bad("Message too large", 413);
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > 4096) return bad("Message too large", 413);
+  let data: unknown;
   try {
-    const raw = await request.text();
-    if (raw.length > 4096) return bad("Message too large", 413);
-    const result = await handle(db, JSON.parse(raw), env);
+    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+  } catch {
+    return bad("Invalid JSON", 400);
+  }
+  try {
+    const result = await handle(db, data, env);
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch {
     return bad(

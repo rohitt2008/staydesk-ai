@@ -20,10 +20,12 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://localhost");
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (url.pathname === "/api/desk" && req.method === "POST") {
-      let body = "";
+      let size = 0;
+      const chunks: Buffer[] = [];
       for await (const buf of req) {
-        body += buf.toString();
-        if (body.length > 4096) {
+        size += buf.length;
+        chunks.push(buf);
+        if (size > 4096) {
           res.writeHead(413).end();
           return;
         }
@@ -33,7 +35,11 @@ const server = createServer(async (req, res) => {
         "sec-fetch-site": String(req.headers["sec-fetch-site"] || ""),
       };
       const answer = await endpoint(
-        new Request(url, { method: "POST", headers, body }),
+        new Request(url, {
+          method: "POST",
+          headers,
+          body: Buffer.concat(chunks),
+        }),
         db,
         {
           OPENAI_API_KEY: process.env.OPENAI_API_KEY,
