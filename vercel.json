@@ -13,5 +13,26 @@
       "source": "/healthz",
       "destination": "https://staydesk-ai.onrender.com/healthz"
     }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), geolocation=(), microphone=(self)"
+        },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/api/desk",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
+      "source": "/healthz",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    }
   ]
 }
