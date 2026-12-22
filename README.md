@@ -1,12 +1,12 @@
 # StayDesk AI
 
-[Open the live demo](https://staydesk-aira.blithepatio64.chatgpt.site) · [Watch the two-minute text walkthrough](https://staydesk-aira.blithepatio64.chatgpt.site/staydesk-tour.mp4) · [Architecture](docs/architecture.md) · [Evaluation](docs/evaluation.md)
+[Try StayDesk on Vercel](https://staydesk-ai.vercel.app) · [Open directly on Render](https://staydesk-ai.onrender.com) · [Watch the two-minute text walkthrough](https://staydesk-ai.vercel.app/staydesk-tour.mp4) · [Architecture](docs/architecture.md) · [Evaluation](docs/evaluation.md)
 
 Aira is a bilingual voice and text receptionist for two fictional hotels. Ask about the pool, change a guest count halfway through a quote, confirm a simulated stay, then open the dashboard to see exactly what was saved.
 
 ## Try it in two minutes
 
-Open the demo in Chrome. For speech, select English or Hindi, use headphones, press **Start call** and allow microphone access. Text and the speaker button beside each reply also work independently of the microphone. Speech availability varies by device.
+Open the demo in Chrome. Allow about a minute for the first reply after inactivity. Use the same link throughout a session because each site has a separate visitor identity. For speech, select English or Hindi, use headphones, press **Start call** and allow microphone access. Text and the speaker button beside each reply also work independently of the microphone. Speech availability varies by device.
 
 1. Ask “When is check-in? Is breakfast included?”
 2. Ask “Do you have a Deluxe room for two adults this weekend?” Expect ₹9,000 for two nights at Azure Bay.
@@ -56,7 +56,7 @@ flowchart TD
   State -->|Grounded reply| Browser
 ```
 
-The public demo uses browser speech, a local intent classifier and a state machine. The server computes prices and requires review before booking changes. Its hosted adapter uses D1. This repository uses the same React interface, TypeScript agent and SQL rules with a portable Node server and SQLite.
+The public demo uses browser speech, a local intent classifier and a state machine. The server computes prices and requires review before booking changes. Both links above use the Node API and SQLite on Render. An [independent demo](https://staydesk-aira.blithepatio64.chatgpt.site) runs with a Worker and D1 and has separate data.
 
 ## Optional provider-backed voice
 
@@ -82,7 +82,13 @@ The hosted demo has no paid voice or LLM keys. The adapter was tested with mocke
 
 ## Deployment notes
 
-For a single Node instance, build with `npm ci && npm run build` and start with `npm run serve`. Set `HOST=0.0.0.0` on a compatible host, mount persistent storage for SQLite, serve over HTTPS for microphone access and run the optional Python worker separately. Browser speech may send audio to the browser vendor. Add authentication and independent cost limits before making paid integrations public.
+The Vercel project builds the Vite frontend from the repository root. The rewrites in `vercel.json` send only `/api/desk` and `/healthz` to Render. To deploy your own copy, replace both destinations with your Render service URL before importing the repository into Vercel.
+
+Render runs a single Node 24 web service on the free plan in Singapore. It builds with `npm ci --include=dev && npm run build` and starts with `npm run serve`. The process listens on `0.0.0.0` at Render’s assigned port. The [readiness check](https://staydesk-ai.onrender.com/healthz) reads the room table without opening a guest session.
+
+**Demo storage is temporary.** Render stores the database at `/tmp/staydesk.db`. A restart, redeployment or idle spin-down resets it. For long-lived bookings, mount durable storage and set `STAYDESK_DB` to a file on that volume. For local use, the default database survives restarts.
+
+Test either origin with `npm run smoke -- https://staydesk-ai.vercel.app` or `npm run smoke -- https://staydesk-ai.onrender.com`. Keep voice credentials on the server and run the optional Python worker separately. Browser speech may send audio to the browser vendor. Add authentication and independent cost limits before making paid integrations public.
 
 Each browser profile has a separate demo workspace. The dashboard is for exploring your own simulated actions. The four-digit check is a demonstration of the verification flow. It is unsuitable for real hotel accounts.
 

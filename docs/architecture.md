@@ -1,12 +1,14 @@
 # Architecture
 
-The portable build and hosted demo share the React UI, hotel catalogue, conversation state machine and SQL tools. The portable HTTP server serves a built Vite app and uses Node SQLite. The hosted HTTP adapter uses a Worker and D1.
+Vercel serves the React application and proxies guest requests to the Node service on Render. The Render URL also serves the same interface directly. The two origins use the same server and allocate separate browser visitor IDs. The independent Worker demo has its own D1 database.
 
 ```mermaid
 flowchart TD
-  Guest[Guest browser] -->|Typed message| Desk[Desk API]
+  Guest[Guest browser] -->|Vercel site| Proxy[Same-origin rewrite]
+  Proxy --> Desk[Render desk API]
+  Guest -->|Render site| Desk
   Guest -->|Default audio| Speech[Browser speech recognition]
-  Speech -->|Final transcript| Desk
+  Speech -->|Final transcript| Guest
   Guest <-->|Optional WebRTC| Live[LiveKit room]
   Live <-->|Audio| Media[Python agent with Silero, Deepgram and Cartesia]
   Media -->|Final turn| Desk
@@ -15,7 +17,7 @@ flowchart TD
   Dialog -.->|Optional| Model[OpenAI tool selection]
   Dialog --> Policy[Property catalogue]
   Dialog --> Tools[Reservation and service tools]
-  Tools --> DB[(SQLite or D1)]
+  Tools --> DB[(SQLite on Render)]
   DB --> Dash[Dashboard queries]
   Dialog --> Reply[Validated result]
   Reply -->|Text and speech synthesis| Guest
