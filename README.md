@@ -21,7 +21,7 @@ For a later change, enter “Modify booking AZR-XXXXXX 4826” using the actual 
 
 ## Run locally
 
-Use Node 24 or newer. No keys are needed for browser mode.
+Use Node 24.x. No keys are needed for browser mode.
 
 ```bash
 git clone https://github.com/rohitt2008/staydesk-ai.git
