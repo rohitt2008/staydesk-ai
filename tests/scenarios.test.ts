@@ -346,3 +346,18 @@ test("23 LiveKit server token generation is scoped to the current room", async (
   assert.equal(jwt.roomConfig.agents[0].agentName, "aira");
   assert.ok(jwt.exp - Math.floor(Date.now() / 1000) <= 120);
 });
+
+test("Restarting with a mounted directory retains the room inventory", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "staydesk-mount-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "data", "staydesk.db");
+  const first = connect(file);
+  await seed(first, hotels[0]);
+  first.sqlite.close();
+  const second = connect(file);
+  assert.equal(
+    second.sqlite.prepare("SELECT COUNT(*) AS total FROM rooms").get()?.total,
+    22,
+  );
+  second.sqlite.close();
+});
