@@ -21,3 +21,15 @@ test("Malformed, mislabeled, oversized and cross-site JSON are rejected before w
   }
   assert.equal(db.sqlite.prepare("SELECT count(*) n FROM calls").get()?.n, 0);
 });
+
+import { health } from "../db/health";
+test("Readiness reflects the database without creating guest activity", () => {
+  const db = connect();
+  assert.deepEqual(health(db.sqlite), {
+    status: 200,
+    body: { ok: true, service: "staydesk" },
+  });
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) n FROM calls").get()?.n, 0);
+  db.sqlite.close();
+  assert.equal(health(db.sqlite).status, 503);
+});

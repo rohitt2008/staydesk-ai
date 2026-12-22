@@ -1,3 +1,4 @@
+import { health } from "./db/health";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
@@ -19,6 +20,18 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (
+      url.pathname === "/healthz" &&
+      ["GET", "HEAD"].includes(req.method || "")
+    ) {
+      const result = health(db.sqlite);
+      res.writeHead(result.status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(req.method === "HEAD" ? undefined : JSON.stringify(result.body));
+      return;
+    }
     if (url.pathname === "/api/desk" && req.method === "POST") {
       let size = 0;
       const chunks: Buffer[] = [];
