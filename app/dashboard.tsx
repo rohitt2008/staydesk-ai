@@ -30,19 +30,28 @@ export default function Dashboard({
   const [data, setData] = useState<any>(),
     [error, setError] = useState(""),
     [history, setHistory] = useState<any[] | null>(null);
-  async function refresh() {
-    try {
-      setData(await api(h.id, "dashboard"));
-      setError("");
-    } catch {
-      setError("Couldn’t sync. Retrying…");
-    }
-  }
+  const [revision, reload] = useState(0);
   useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, 6500);
-    return () => clearInterval(id);
-  }, []);
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const snapshot = await api(h.id, "dashboard");
+        if (disposed) return;
+        setData(snapshot);
+        setError("");
+      } catch {
+        if (!disposed) setError("Couldn’t sync. Retrying…");
+      } finally {
+        if (!disposed) timer = setTimeout(poll, 6500);
+      }
+    }
+    void poll();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [h.id, revision]);
   const stats = data?.stats;
   return (
     <section className="dashboard">
@@ -159,7 +168,7 @@ export default function Dashboard({
                       onClick={async () => {
                         try {
                           await api(h.id, "resolve", { key: r.id });
-                          refresh();
+                          reload((n) => n + 1);
                         } catch {
                           setError("Couldn’t update ticket. Try again.");
                         }
