@@ -1,6 +1,9 @@
 import { health } from "./db/health";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { byteRange } from "./server/range";
 import { extname } from "node:path";
 import { connect } from "./db/sqlite";
 import { endpoint } from "./agent/api";
@@ -74,35 +77,30 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    const content = await readFile(
-      new URL("./dist" + pathname, import.meta.url),
-    );
-    res.setHeader("Content-Type", types[extname(pathname)]);
-    const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
-    if (range) {
-      const from = Number(range[1]),
-        to = Math.min(
-          content.length - 1,
-          Number(range[2] || content.length - 1),
-        );
-      if (to < from) {
-        res.writeHead(416).end();
-        return;
-      }
-      res.writeHead(206, {
-        "Content-Range": "bytes " + from + "-" + to + "/" + content.length,
-        "Content-Length": to - from + 1,
-      });
-      res.end(content.subarray(from, to + 1));
+    const file = new URL("./dist" + pathname, import.meta.url);
+    const { size } = await stat(file);
+    const range =
+      req.method === "HEAD" ? undefined : byteRange(req.headers.range, size);
+    res.setHeader("Accept-Ranges", "bytes");
+    if (range === null) {
+      res.writeHead(416, { "Content-Range": "bytes */" + size }).end();
       return;
     }
-    res.writeHead(200, {
-      "Content-Length": content.length,
-      "Accept-Ranges": "bytes",
-    });
-    res.end(content);
-  } catch {
-    res.writeHead(404).end();
+    const { start, end } = range || { start: 0, end: size - 1 };
+    res.setHeader("Content-Type", types[extname(pathname)]);
+    res.setHeader("Content-Length", end - start + 1);
+    if (range)
+      res.setHeader("Content-Range", "bytes " + start + "-" + end + "/" + size);
+    res.writeHead(range ? 206 : 200);
+    if (req.method === "HEAD" || size === 0) {
+      res.end();
+      return;
+    }
+    await pipeline(createReadStream(file, { start, end }), res);
+  } catch (error) {
+    if (res.headersSent || res.destroyed) return;
+    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    res.writeHead(missing ? 404 : 500).end();
   }
 });
 server.listen(port, process.env.HOST || "127.0.0.1", () =>

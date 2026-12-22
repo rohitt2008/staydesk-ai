@@ -33,3 +33,14 @@ test("Readiness reflects the database without creating guest activity", () => {
   db.sqlite.close();
   assert.equal(health(db.sqlite).status, 503);
 });
+
+import { byteRange } from "../server/range";
+test("MP4 seeking handles suffix, open, clamped and invalid ranges", () => {
+  assert.deepEqual(byteRange("bytes=-10", 100), { start: 90, end: 99 });
+  assert.deepEqual(byteRange("bytes=50-", 100), { start: 50, end: 99 });
+  assert.deepEqual(byteRange("bytes=12-140", 100), { start: 12, end: 99 });
+  assert.equal(byteRange("bytes=100-", 100), null);
+  assert.equal(byteRange("bytes=9-2", 100), null);
+  assert.equal(byteRange("bytes=-0", 100), null);
+  assert.equal(byteRange(undefined, 100), undefined);
+});
