@@ -35,9 +35,11 @@ Open [localhost on port 8080](http://localhost:8080). The first start builds the
 ```bash
 npm test
 node --import tsx tests/benchmark.ts
+# With the server running in another terminal
+npm run smoke
 ```
 
-The 23 automated scenarios include five independent SQLite workers competing for the last Family Suite. The benchmark runs the same eight-turn booking and service conversation 40 times. See [test conditions and limitations](docs/evaluation.md).
+The 29 TypeScript tests include five independent SQLite workers competing for the last Family Suite. The benchmark runs the same eight-turn booking and service conversation 40 times. See [test conditions and limitations](docs/evaluation.md).
 
 ## How it works
 
