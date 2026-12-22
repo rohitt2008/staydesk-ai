@@ -1,0 +1,12 @@
+import { workerData, parentPort } from "node:worker_threads";
+import { tsImport } from "tsx/esm/api";
+const { connect } = await tsImport("../db/sqlite.ts", import.meta.url);
+const { Desk } = await tsImport("../agent/tools.ts", import.meta.url);
+const { hotels } = await tsImport("../agent/hotels.ts", import.meta.url);
+const db = connect(workerData.file);
+const d = new Desk(db, "team", hotels[0], crypto.randomUUID());
+parentPort.postMessage("ready");
+Atomics.wait(new Int32Array(workerData.gate), 0, 0, 5000);
+const result = await d.create_reservation(workerData.stay, crypto.randomUUID());
+db.sqlite.close();
+parentPort.postMessage(Boolean(result));

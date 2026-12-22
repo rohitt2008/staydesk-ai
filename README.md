@@ -1,2 +1,88 @@
-# staydesk-ai
-A bilingual hotel voice receptionist with transactional SQLite reservations, guest services, a live dashboard and an optional LiveKit pipeline.
+# StayDesk AI
+
+[Open the live demo](https://staydesk-aira.blithepatio64.chatgpt.site) · [Watch the two-minute text walkthrough](https://staydesk-aira.blithepatio64.chatgpt.site/staydesk-tour.mp4) · [Architecture](docs/architecture.md) · [Evaluation](docs/evaluation.md)
+
+Aira is a bilingual voice and text receptionist for two fictional hotels. Ask about the pool, change a guest count halfway through a quote, confirm a simulated stay, then open the dashboard to see exactly what was saved.
+
+## Try it in two minutes
+
+Open the demo in Chrome. For speech, select English or Hindi, use headphones, press **Start call** and allow microphone access. Text and the speaker button beside each reply also work independently of the microphone. Speech availability varies by device.
+
+1. Ask “When is check-in? Is breakfast included?”
+2. Ask “Do you have a Deluxe room for two adults this weekend?” Expect ₹9,000 for two nights at Azure Bay.
+3. Say “Actually, we’re three guests.” Aira should keep the dates and offer a Family Suite for ₹15,998.
+4. Select the suite, then use **Riya Shah** and **4826** as the fictional details. Check the read-back before choosing **Confirm**.
+5. Save the generated booking ID. Ask “पूल कितने बजे खुलता है?” and “Please send extra towels to room 204.”
+6. Open **Dashboard**. Check the reservation, resolve the request and inspect the conversation history.
+
+For a later change, enter “Modify booking AZR-XXXXXX 4826” using the actual ID. Provide the new dates and confirm. “Find booking” and “Cancel booking” also accept the ID and four digits. Use the same browser and property.
+
+**Demo data only.** No money is collected and no real hotel staff are contacted. StayDesk stores transcripts and reservation data. Never supply a real phone number, a payment card or other sensitive details.
+
+## Run locally
+
+Use Node 24 or newer. No keys are needed for browser mode.
+
+```bash
+git clone https://github.com/rohitt2008/staydesk-ai.git
+cd staydesk-ai
+npm ci
+npm start
+```
+
+Open [localhost on port 8080](http://localhost:8080). The first start builds the React UI and initializes `staydesk.db` from the SQL migration. Set `PORT` or `STAYDESK_DB` to override the defaults. After building, `npm run serve` restarts the server without rebuilding.
+
+```bash
+npm test
+node --import tsx tests/benchmark.ts
+```
+
+The 23 automated scenarios include five independent SQLite workers competing for the last Family Suite. The benchmark runs the same eight-turn booking and service conversation 40 times. See [test conditions and limitations](docs/evaluation.md).
+
+## How it works
+
+```mermaid
+flowchart TD
+  Browser[React guest interface] -->|Speech or text| API[Desk API]
+  Browser <-->|Optional audio| LiveKit[LiveKit Agents]
+  LiveKit -->|Transcribed turn| API
+  API --> State[Conversation state]
+  State --> Facts[Hotel policies]
+  State --> Tools[Validated tools]
+  Tools --> DB[(SQLite inventory and history)]
+  DB --> Dashboard[Dashboard]
+  State -->|Grounded reply| Browser
+```
+
+The public demo uses browser speech, a local intent classifier and a state machine. The server computes prices and requires review before booking changes. Its hosted adapter uses D1. This repository uses the same React interface, TypeScript agent and SQL rules with a portable Node server and SQLite.
+
+## Optional provider-backed voice
+
+You can enable either the OpenAI router or LiveKit independently. Copy `.env.example` to `.env` and keep it out of Git.
+
+- **OpenAI routing.** Set `OPENAI_API_KEY` on the Node server for model-assisted intent and hotel information tool selection. Critical write decisions stay in the state machine. If the provider fails or times out, the local classifier handles the turn.
+- **LiveKit.** Set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` for both processes. Set `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY` and optionally `CARTESIA_VOICE_ID` for the Python worker. Set `STAYDESK_ORIGIN` to the Node server's reachable origin. Localhost works when both processes run on the same computer.
+
+In a second terminal, from the repository root, run the following with Python 3.12.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r agent/requirements.txt
+python -m unittest discover -s tests -p '*_test.py'
+python -m agent.main download-files
+python -m agent.main dev
+```
+
+Restart the Node server and begin a fresh voice call. The browser gets a two-minute token for a single room. The Python worker uses Silero for voice activity, Deepgram for multilingual transcription and Cartesia for synthesis. It sends final turns to the same desk API used by text chat.
+
+The hosted demo has no paid voice or LLM keys. The adapter was tested with mocked network and media peers. Real provider latency, recognition accuracy and acoustic interruption recovery still require a live test.
+
+## Deployment notes
+
+For a single Node instance, build with `npm ci && npm run build` and start with `npm run serve`. Set `HOST=0.0.0.0` on a compatible host, mount persistent storage for SQLite, serve over HTTPS for microphone access and run the optional Python worker separately. Browser speech may send audio to the browser vendor. Add authentication and independent cost limits before making paid integrations public.
+
+Each browser profile has a separate demo workspace. The dashboard is for exploring your own simulated actions. The four-digit check is a demonstration of the verification flow. It is unsuitable for real hotel accounts.
+
+The resort and room imagery is AI-generated. The walkthrough uses actual browser captures from a text session, with captions and an original instrumental track.
+
