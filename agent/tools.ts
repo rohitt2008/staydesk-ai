@@ -195,7 +195,7 @@ export class Desk {
           select +
           "), kind=?,arrival=?,departure=?,people=?,price=?,version=version+1,mutation=? WHERE id=? AND hotel=? AND owner=? AND pin=? AND version=? AND status='Confirmed' AND EXISTS(" +
           select +
-          ")",
+          ") AND NOT EXISTS (SELECT 1 FROM reservations other WHERE other.id<>reservations.id AND other.owner=reservations.owner AND other.hotel=reservations.hotel AND other.status='Confirmed' AND other.pin=reservations.pin AND lower(other.name)=lower(reservations.name) AND other.arrival<? AND other.departure>?)",
       )
       .bind(
         ...filter,
@@ -211,6 +211,8 @@ export class Desk {
         s.pin,
         version,
         ...filter,
+        s.departure,
+        s.arrival,
       )
       .run();
     return (

@@ -361,3 +361,33 @@ test("Restarting with a mounted directory retains the room inventory", async (t)
   );
   second.sqlite.close();
 });
+
+test("25 A change cannot overlap another stay for the same guest, but adjacent dates are valid", async (t) => {
+  const { db, owner, call } = await session();
+  t.after(() => db.sqlite.close());
+  const desk = new Desk(db, owner, hotels[0], call);
+  const original = await desk.create_reservation(stay, uuid());
+  const later = {
+    ...stay,
+    arrival: shift(stay.departure, 3),
+    departure: shift(stay.departure, 5),
+  };
+  assert.ok(await desk.create_reservation(later, uuid()));
+  assert.equal(
+    await desk.modify_reservation(later, original.id, 1, uuid()),
+    undefined,
+  );
+  assert.equal(
+    (await desk.get_reservation(original.id, stay.pin)).arrival,
+    stay.arrival,
+  );
+  const adjacent = {
+    ...stay,
+    arrival: stay.departure,
+    departure: later.arrival,
+  };
+  assert.equal(
+    (await desk.modify_reservation(adjacent, original.id, 1, uuid())).version,
+    2,
+  );
+});
