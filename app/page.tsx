@@ -97,6 +97,7 @@ export default function Page() {
   );
   const speech = useRef<Voice | null>(null),
     session = useRef(""),
+    opening = useRef<Promise<{ call: string; voice: boolean }> | null>(null),
     stream = useRef<HTMLDivElement>(null),
     sending = useRef(false),
     generation = useRef(0),
@@ -139,6 +140,7 @@ export default function Page() {
     if (session.current)
       api(h.id, "end", { call: session.current }).catch(() => {});
     session.current = "";
+    opening.current = null;
     generation.current++;
     sending.current = false;
     setBusy(false);
@@ -164,11 +166,14 @@ export default function Page() {
       }
     };
     const gone = () => {
-      window.speechSynthesis?.cancel();
-      speech.current?.close();
       if (session.current)
         api(h.id, "end", { call: session.current }).catch(() => {});
       session.current = "";
+      opening.current = null;
+      generation.current++;
+      sending.current = false;
+      setBusy(false);
+      closeVoice();
     };
     const offline = () => {
       closeVoice();
@@ -204,9 +209,22 @@ export default function Page() {
   }, [lines, partial, busy, expanded, view, error]);
   async function open(mode: string) {
     if (session.current) return { call: session.current, voice: false };
-    const x = await api(h.id, "start", { mode });
-    session.current = x.call;
-    return x;
+    if (opening.current) return opening.current;
+    const run = generation.current;
+    const start = api(h.id, "start", { mode }).then((x) => {
+      if (run !== generation.current) {
+        void api(h.id, "end", { call: x.call }).catch(() => {});
+        throw Error("Conversation closed");
+      }
+      session.current = x.call;
+      return x;
+    });
+    opening.current = start;
+    try {
+      return await start;
+    } finally {
+      if (opening.current === start) opening.current = null;
+    }
   }
   async function send(value: string, id?: string, at = 0, barge?: number) {
     const text = value.trim();
@@ -265,6 +283,7 @@ export default function Page() {
       interim: setPartial,
       say: (s, e, b) => send(s, undefined, e, b),
       error: (m) => {
+        if (speech.current !== voice) return;
         closeVoice();
         setError(m);
       },
@@ -283,10 +302,11 @@ export default function Page() {
     voice.silent = silent;
     try {
       const { call, voice: remote } = await open("Voice");
-      if (!voice.active) return;
+      if (!voice.active || speech.current !== voice) return;
       if (remote) {
         const token = await api(h.id, "voice", { call, lang });
-        await voice.connect(token.url, token.token);
+        if (voice.active && speech.current === voice)
+          await voice.connect(token.url, token.token);
       } else
         voice.start(
           lang,
@@ -295,6 +315,7 @@ export default function Page() {
             : greeting(h, hi),
         );
     } catch (e: any) {
+      if (speech.current !== voice) return;
       closeVoice();
       setError(e.message || "Please type below to continue.");
     }
