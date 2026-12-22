@@ -103,6 +103,18 @@ export default function Page() {
     generation = useRef(0),
     language = useRef(lang);
   const last = lines.at(-1)?.data;
+  const [slowStart, setSlowStart] = useState(false);
+  const connecting = (busy || status === "Connecting") && !session.current;
+  useEffect(() => {
+    if (!connecting) {
+      setSlowStart(false);
+      return;
+    }
+    const id = setTimeout(() => {
+      if (!session.current) setSlowStart(true);
+    }, 3500);
+    return () => clearTimeout(id);
+  }, [connecting, idx]);
   function playLine(line: Line) {
     if (!window.speechSynthesis) {
       setError("Speech playback is unavailable in this browser.");
@@ -206,7 +218,7 @@ export default function Page() {
   useEffect(() => {
     const el = stream.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [lines, partial, busy, expanded, view, error]);
+  }, [lines, partial, busy, expanded, view, error, slowStart]);
   async function open(mode: string) {
     if (session.current) return { call: session.current, voice: false };
     if (opening.current) return opening.current;
@@ -588,6 +600,14 @@ export default function Page() {
                     </div>
                   ))}
                   {partial && <p className="subtle">{partial}…</p>}
+                  {slowStart && connecting && (
+                    <p className="subtle" role="status">
+                      {trans(
+                        "Connecting to reception. The first reply after a break can take about a minute.",
+                        "रिसेप्शन से जुड़ रहे हैं। पहले जवाब में करीब एक मिनट लग सकता है।",
+                      )}
+                    </p>
+                  )}
                   {busy && (
                     <div className="typing">
                       <i />
