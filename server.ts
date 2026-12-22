@@ -23,6 +23,12 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Permissions-Policy",
+      "camera=(), geolocation=(), microphone=(self)",
+    );
+    res.setHeader("Cache-Control", "no-store");
     if (
       url.pathname === "/healthz" &&
       ["GET", "HEAD"].includes(req.method || "")
@@ -87,6 +93,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     const { start, end } = range || { start: 0, end: size - 1 };
+    res.setHeader(
+      "Cache-Control",
+      pathname.startsWith("/assets/")
+        ? "public, max-age=31536000, immutable"
+        : "no-cache",
+    );
     res.setHeader("Content-Type", types[extname(pathname)]);
     res.setHeader("Content-Length", end - start + 1);
     if (range)
