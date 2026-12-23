@@ -24,6 +24,12 @@ flowchart TD
   Reply -->|Optional voice reply| Media
 ```
 
+## Comparing rooms and continuing by voice
+
+The date picker calls the availability operation with a property, browser visitor ID, check-in, check-out and party size. It uses the same date validator and SQL inventory query as the conversation. No room is held. Changing any field invalidates the earlier response. Selecting a quote submits a guest message to Aira, which repeats the inventory check. The server calculates every total again when saving the booking.
+
+The browser serializes final speech transcripts. Corrections received while a turn is in progress wait for that turn to finish. An early affirmative is held in the composer for review, so it cannot authorize an action the guest has yet to see. Changing property or closing the call discards queued speech. Browser profiles with storage disabled keep a temporary visitor ID for that page only.
+
 ## One booking
 
 1. The client sends a visitor ID, property, session ID and fresh turn UUID. Server-owned state holds the pending stay. The client cannot submit a precomputed total or a write instruction.

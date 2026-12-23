@@ -1,3 +1,4 @@
+import "@fontsource-variable/fraunces";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/dm-sans";
 import "./globals.css";

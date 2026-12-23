@@ -2,7 +2,7 @@ import { z } from "zod";
 import { hotels, greeting } from "./hotels";
 import { respond } from "./session";
 import { protect } from "./language";
-import { Desk, seed, rows, type SQL } from "./tools";
+import { Desk, seed, rows, search, type SQL } from "./tools";
 const uuid = z.string().uuid();
 const input = z
   .object({
@@ -10,6 +10,7 @@ const input = z
       "start",
       "turn",
       "end",
+      "availability",
       "dashboard",
       "history",
       "metric",
@@ -18,6 +19,7 @@ const input = z
     ]),
     hotel: z.enum(["AZR", "PNE"]),
     owner: uuid,
+    stay: search.optional(),
     call: uuid.optional(),
     key: uuid.optional(),
     message: z.string().trim().min(1).max(400).optional(),
@@ -57,6 +59,13 @@ export async function handle(db: SQL, body: unknown, env: Credentials = {}) {
     env.LIVEKIT_API_KEY &&
     env.LIVEKIT_API_SECRET
   );
+  if (op === "availability") {
+    const stay = check.data.stay;
+    if (!stay) return { error: "Choose your stay dates and party size." };
+    await seed(db, h);
+    const options = await new Desk(db, owner, h, "").check_availability(stay);
+    return { options };
+  }
   if (op === "dashboard") {
     const [reservations, requests, calls, [stats], [counts], [tickets]] =
       await Promise.all([

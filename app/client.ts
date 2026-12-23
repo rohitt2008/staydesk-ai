@@ -1,10 +1,22 @@
+let temporaryOwner: string | undefined;
 export function visitor() {
-  let owner = localStorage.getItem("staydesk-visitor");
-  if (!owner) {
-    owner = crypto.randomUUID();
+  if (temporaryOwner) return temporaryOwner;
+  // Some private or embedded browser sessions disable storage entirely.
+  try {
+    const saved = localStorage.getItem("staydesk-visitor");
+    if (
+      saved &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+        saved,
+      )
+    )
+      return saved;
+    const owner = crypto.randomUUID();
     localStorage.setItem("staydesk-visitor", owner);
+    return owner;
+  } catch {
+    return (temporaryOwner = crypto.randomUUID());
   }
-  return owner;
 }
 export async function api(
   hotel: string,

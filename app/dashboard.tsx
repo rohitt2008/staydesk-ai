@@ -5,11 +5,14 @@ import {
   Headphones,
   BellRing,
   Clock,
-  X,
+  Search,
+  ArrowRight,
   History,
 } from "lucide-react";
 import { fmt, money, type Hotel } from "../agent/hotels";
 import { api, clock, timer } from "./client";
+import Dialog from "./dialog";
+import { CalendarLink, RoomPhoto } from "./stay";
 const latency = (n: number | null) =>
   n == null
     ? "—"
@@ -19,11 +22,15 @@ const latency = (n: number | null) =>
 export default function Dashboard({
   hotel: h,
   onOpen,
+  onManage,
+  busy,
   active,
   end,
 }: {
   hotel: Hotel;
   onOpen: () => void;
+  onManage: (message: string) => void;
+  busy: boolean;
   active: boolean;
   end: () => void;
 }) {
@@ -52,7 +59,24 @@ export default function Dashboard({
       clearTimeout(timer);
     };
   }, [h.id, revision]);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("All");
+  const [booking, setBooking] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
   const stats = data?.stats;
+  const reservations = data?.reservations || [];
+  const visible = reservations.filter(
+    (b: any) =>
+      (status === "All" || status === b.status) &&
+      [b.id, b.name, b.kind, b.arrival, b.departure]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const selected = reservations.find((b: any) => b.id === booking);
+  const requests =
+    data?.requests.filter((r: any) => !pendingOnly || r.status === "Pending") ||
+    [];
   return (
     <section className="dashboard">
       <div className="roomHead">
@@ -94,63 +118,162 @@ export default function Dashboard({
             ))}
           </div>
           <section className="panel table">
-            <h2>Reservations</h2>
-            {data.reservations.length ? (
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {[
-                        "Booking",
-                        "Guest",
-                        "Room",
-                        "Check-in",
-                        "Check-out",
-                        "Total",
-                        "Status",
-                      ].map((x) => (
-                        <th key={x}>{x}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.reservations.map((b: any) => (
-                      <tr key={b.id}>
-                        <td>
-                          <b>{b.id}</b>
-                        </td>
-                        <td>{b.name}</td>
-                        <td>
-                          {h.rooms.find((r) => r.id === b.kind)?.label} ·{" "}
-                          {b.people}
-                        </td>
-                        <td>{fmt(b.arrival)}</td>
-                        <td>{fmt(b.departure)}</td>
-                        <td>{money(b.price)}</td>
-                        <td>
-                          <span className={"badge " + b.status}>
-                            {b.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
+            <div className="table-heading">
+              <h2>Reservations</h2>
+              {!!reservations.length && (
+                <div className="filters">
+                  <label>
+                    <Search />
+                    <input
+                      type="search"
+                      placeholder="Search stays"
+                      aria-label="Search reservations"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                  </label>
+                  <select
+                    aria-label="Filter reservations"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                  >
+                    <option value="All">All statuses</option>
+                    <option>Confirmed</option>
+                    <option>Cancelled</option>
+                  </select>
+                </div>
+              )}
+            </div>
+            {!reservations.length ? (
               <p>
-                Confirmed stays will appear here. Ask Aira for a room this
-                weekend.
+                Ask Aira for a room this weekend. Confirmed bookings appear
+                here.
               </p>
+            ) : !visible.length ? (
+              <p>
+                No matching reservations.{" "}
+                <button
+                  onClick={() => {
+                    setQuery("");
+                    setStatus("All");
+                  }}
+                >
+                  Clear filters
+                </button>
+              </p>
+            ) : (
+              <div className="stayList">
+                <div className="stayRow labels">
+                  <span>Booking</span>
+                  <span>Room</span>
+                  <span>Stay dates</span>
+                  <span>Total</span>
+                  <span>Status</span>
+                </div>
+                {visible.map((b: any) => (
+                  <button
+                    key={b.id}
+                    className="stayRow"
+                    onClick={() => setBooking(b.id)}
+                  >
+                    <span>
+                      <b>{b.id}</b>
+                      <small>{b.name}</small>
+                    </span>
+                    <span>
+                      {h.rooms.find((r) => r.id === b.kind)?.label}
+                      <small>
+                        {b.people} {b.people === 1 ? "guest" : "guests"}
+                      </small>
+                    </span>
+                    <span>
+                      {fmt(b.arrival)} – {fmt(b.departure)}
+                    </span>
+                    <b>{money(b.price)}</b>
+                    <span className={"badge " + b.status}>{b.status}</span>
+                    <ArrowRight />
+                  </button>
+                ))}
+              </div>
             )}
           </section>
+          {selected && (
+            <Dialog onClose={() => setBooking("")}>
+              <RoomPhoto room={h.rooms.find((r) => r.id === selected.kind)!} />
+              <h2 id="dialog-title">
+                {selected.id}{" "}
+                <span className={"badge " + selected.status}>
+                  {selected.status}
+                </span>
+              </h2>
+              <p>
+                {selected.name} ·{" "}
+                {h.rooms.find((r) => r.id === selected.kind)?.label} ·{" "}
+                {selected.people} guests
+              </p>
+              <div className="row">
+                <span>Check-in</span>
+                <b>
+                  {fmt(selected.arrival)} · {h.arrive}
+                </b>
+              </div>
+              <div className="row">
+                <span>Check-out</span>
+                <b>
+                  {fmt(selected.departure)} · {h.leave}
+                </b>
+              </div>
+              <div className="row">
+                <span>Stay total</span>
+                <b>{money(selected.price)}</b>
+              </div>
+              {selected.status === "Confirmed" && (
+                <>
+                  <CalendarLink h={h} stay={selected} id={selected.id} />
+                  <p>
+                    Aira will verify your four demo digits and ask for
+                    confirmation before changing the booking.
+                  </p>
+                  <div className="filters">
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => onManage("Modify booking " + selected.id)}
+                    >
+                      Modify stay
+                    </button>
+                    <button
+                      className="secondary danger"
+                      disabled={busy}
+                      onClick={() => onManage("Cancel booking " + selected.id)}
+                    >
+                      Cancel stay
+                    </button>
+                  </div>
+                </>
+              )}
+            </Dialog>
+          )}
           <div className="columns">
             <section className="panel table">
-              <h2>Guest requests</h2>
+              <div className="table-heading">
+                <h2>Guest requests</h2>
+                {!!data.requests.length && (
+                  <button
+                    className="filterRequests"
+                    onClick={() => setPendingOnly(!pendingOnly)}
+                  >
+                    {pendingOnly ? "Show all" : "Open only"}
+                  </button>
+                )}
+              </div>
+              {pendingOnly && !!data.requests.length && !requests.length && (
+                <p>All requests have been resolved.</p>
+              )}
               {!data.requests.length && (
                 <p>Ask for extra towels in room 204 to create a ticket.</p>
               )}
-              {data.requests.map((r: any) => (
+              {requests.map((r: any) => (
                 <div key={r.id} className="row ticket">
                   <div>
                     <b>
@@ -158,7 +281,7 @@ export default function Dashboard({
                       {r.room !== "Front desk" ? " · Room " + r.room : ""}
                     </b>
                     <p>{r.summary}</p>
-                    <small>
+                    <small className={r.priority}>
                       {r.priority} · {new Date(r.time).toLocaleString()}
                     </small>
                   </div>
@@ -228,32 +351,23 @@ export default function Dashboard({
         </>
       )}
       {history && (
-        <div className="backdrop above" onClick={() => setHistory(null)}>
-          <section className="modal panel" onClick={(e) => e.stopPropagation()}>
-            <button
-              className="icon"
-              aria-label="Close history"
-              onClick={() => setHistory(null)}
-            >
-              <X />
-            </button>
-            <h2>Conversation</h2>
-            {!history.length && <p>No recorded turns.</p>}
-            {history.map((r, i) => (
-              <div className="past" key={i}>
-                <p>
-                  <b>You</b> · {r.guest}
-                </p>
-                <p>
-                  <b>Aira</b> · {r.response}
-                </p>
-                <small>
-                  {r.tool} · {latency(r.ms)} · {clock(r.time)}
-                </small>
-              </div>
-            ))}
-          </section>
-        </div>
+        <Dialog onClose={() => setHistory(null)}>
+          <h2 id="dialog-title">Conversation</h2>
+          {!history.length && <p>No recorded turns.</p>}
+          {history.map((r, i) => (
+            <div className="past" key={i}>
+              <p>
+                <b>You</b> · {r.guest}
+              </p>
+              <p>
+                <b>Aira</b> · {r.response}
+              </p>
+              <small>
+                {r.tool} · {latency(r.ms)} · {clock(r.time)}
+              </small>
+            </div>
+          ))}
+        </Dialog>
       )}
     </section>
   );

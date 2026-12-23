@@ -391,3 +391,116 @@ test("25 A change cannot overlap another stay for the same guest, but adjacent d
     2,
   );
 });
+
+test("26 Date picker quotes use live inventory and do not create calls or bookings", async (t) => {
+  const db = connect();
+  t.after(() => db.sqlite.close());
+  const args = { op: "availability", owner: uuid(), hotel: "AZR", stay: range };
+  const result = await handle(db, args);
+  assert.deepEqual(
+    result.options.map((r: any) => [r.left, r.total]),
+    [
+      [10, 5998],
+      [8, 9000],
+      [4, 15998],
+    ],
+  );
+  const dash = await handle(db, {
+    op: "dashboard",
+    owner: args.owner,
+    hotel: "AZR",
+  });
+  assert.equal(dash.stats.n, 0);
+  assert.equal(dash.stats.active, 0);
+  await new Desk(db, args.owner, hotels[0], "").create_reservation(
+    stay,
+    uuid(),
+  );
+  const forFour = { ...args, stay: { ...range, people: 4 } };
+  assert.equal((await handle(db, forFour)).options[0].left, 3);
+  assert.equal(
+    (await handle(db, { ...forFour, owner: uuid() })).options[0].left,
+    4,
+  );
+  assert.ok(
+    (
+      await handle(db, {
+        ...args,
+        stay: { ...range, departure: range.arrival },
+      })
+    ).error,
+  );
+  assert.ok(
+    (await handle(db, { ...args, stay: { ...range, people: 5 } })).error,
+  );
+});
+test("27 Guests can stop a review by saying cancel it", async () => {
+  const { send, dashboard } = await session();
+  await send("Deluxe for two guests this weekend");
+  await send("Riya Shah");
+  const r = await send("4826");
+  assert.equal(r.stay.price, 9000);
+  assert.equal(r.stay.pin, undefined);
+  await send("cancel it");
+  await send("yes");
+  assert.equal((await dashboard()).stats.active, 0);
+});
+test("28 A verified booking accepts spoken letters and digits, and distinguishes booking from cancellation", async () => {
+  const { book, send, dashboard } = await session();
+  const b = await book();
+  assert.equal(b.stay.price, 9000);
+  const id = b.id.replace("-", "").split("").join(" ");
+  const r = await send("Cancel booking " + id + " four eight two six");
+  assert.equal(r.tool, "Review details");
+  await send("Confirm my booking");
+  assert.equal((await dashboard()).stats.active, 1);
+  await send("Cancel it");
+  assert.equal((await dashboard()).stats.active, 0);
+});
+test("29 Budget filters distinguish the full stay from a per-night rate and never supply phone digits", async () => {
+  const { send } = await session();
+  const r = await send("A room for two guests this weekend under ₹6,000 total");
+  assert.deepEqual(
+    r.options.map((x: any) => x.id),
+    ["standard"],
+  );
+  const next = await send("Actually up to 4500 per night");
+  assert.deepEqual(
+    next.options.map((x: any) => x.id),
+    ["standard", "deluxe"],
+  );
+  await send("Deluxe Room");
+  assert.equal((await send("Riya Shah")).ask, "pin");
+});
+test("30 An unaffordable guest correction offers the cheapest real total without booking", async () => {
+  const { send, dashboard } = await session();
+  await send("Room this weekend for 2 guests with a budget of 10k");
+  const r = await send("Actually make it three");
+  assert.equal(r.tool, "Budget checked");
+  assert.match(r.text, /15,998/);
+  const options = (await send("Show all rooms")).options;
+  assert.deepEqual(
+    options.map((x: any) => x.id),
+    ["family"],
+  );
+  assert.equal((await dashboard()).stats.active, 0);
+});
+test("31 A question during review requires a new read-back before confirmation", async () => {
+  const { send, dashboard } = await session();
+  await send("Deluxe room for two guests this weekend");
+  await send("Riya Shah");
+  await send("4826");
+  const r = await send("Can I check in early?");
+  assert.match(r.text, /availability/i);
+  assert.equal((await send("confirm")).tool, "Review details");
+  assert.equal((await dashboard()).stats.active, 0);
+  assert.match((await send("confirm")).id, /^AZR-/);
+});
+test("32 Conflicting action words cannot confirm the wrong change", async () => {
+  const { send, dashboard } = await session();
+  await send("Deluxe this weekend for two guests");
+  await send("Riya Shah");
+  await send("4826");
+  await send("confirm cancellation");
+  assert.equal((await dashboard()).stats.active, 0);
+});

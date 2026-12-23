@@ -28,7 +28,7 @@ const day = z
       Number.isFinite(Date.parse(s)) &&
       new Date(s).toISOString().slice(0, 10) === s,
   );
-const search = z
+export const search = z
   .object({
     arrival: day,
     departure: day,

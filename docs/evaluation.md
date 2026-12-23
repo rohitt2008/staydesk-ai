@@ -1,15 +1,15 @@
 # Evaluation
 
-Run on 22 December 2026 with Node 24.24 and Python 3.12. Results describe a demo with fictional inventory. No paid provider key was used.
+Run on 23 December 2026 with Node 24.24 and Python 3.12. Results describe a demo with fictional inventory. No paid provider key was used.
 
 | Check | Result | Scope |
 | --- | --- | --- |
-| TypeScript tests | 29 of 29 passed | 25 scenarios, three HTTP and media checks, one client failure test |
+| TypeScript tests | 37 of 37 passed | 32 scenarios, three HTTP and media checks and two client tests |
 | Python media adapter | 1 of 1 passed | Real LiveKit classes with simulated HTTP, room and voice output |
-| Browser text session | 9 guest turns | Two policies, quote, correction, review, booking, Hindi, request and dashboard |
+| Chromium browser | Two complete journeys at 1366 × 900 and 375 × 812 | Availability, consent gate, calendar, service request, dashboard, verification, modification, cancellation, second hotel and Hindi |
 | Concurrent last suite | 1 of 5 obtained it | Five worker threads with separate connections, one SQLite file, three of four suites pre-filled |
 | Repeated scripted itinerary | 40 of 40 completed | Same eight turns in a fresh visitor workspace per run |
-| Handler timings | 0.744 ms median, 2.324 ms p95 | 320 in-process turns with in-memory SQLite. Excludes network, model and audio |
+| Handler timings | 0.625 ms median, 1.630 ms p95 | 320 in-process turns with in-memory SQLite. Excludes network, model and audio |
 | Browser preview server timing | 10 ms average | Dashboard reading over the nine-turn browser walkthrough on a local D1 emulator |
 | Voice response latency | Unmeasured | Browser denied microphone permission. The text fallback remained usable |
 | Interruption recovery | Unmeasured with real audio | Synthetic browser events verified cancellation and delivery of the new transcript |
@@ -30,14 +30,28 @@ The repeated itinerary is a regression benchmark. It cannot estimate success on 
 | 19–21 | Verified lookup and modification, urgent ticket, half-open date ranges |
 | 22–23 | Tool validation and restricted LiveKit room token |
 | 24–25 | Reopening a file-backed database and blocking conflicting reschedules |
+| 26–28 | Live planner reads, visitor isolation, stopping a draft and speaking verification digits |
+| 29–32 | Price ceilings, count corrections, interrupted reviews and conflicting confirmations |
 | HTTP | Invalid JSON, body limits, request origin, database readiness and video ranges |
-| Client | A proxy loading page, a lost reply and an ended session do not cause silent retries |
+| Client | A proxy loading page, a lost reply and an ended session do not cause silent retries. Disabled storage falls back to a per-page visitor ID |
 
 ## Reproduction
 
 Run `npm test` and `node --import tsx tests/benchmark.ts`. The optional Python adapter test is described in the README. The last-suite test synchronizes five workers at an atomic gate before the write.
 
 With the server running, use `npm run smoke -- http://127.0.0.1:8080` or substitute a deployed origin. The local production build passed this check. It opens an isolated chat, checks the pool of available rooms for two and then three guests, checks the dashboard and ends the chat without creating a booking. It also checks database readiness and MP4 byte ranges.
+
+### Browser journeys
+
+Run a local server with `npm start`. In a separate terminal use a Python environment with Playwright and Chromium installed. The browser checks create fictional reservations and tickets in a fresh visitor workspace on localhost. They never target a deployed property.
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser.py
+```
+
+Set `STAYDESK_CHROME` to an existing Chromium executable to use that build instead. The voice test feeds simulated speech events into the real interface and checks the resulting API-backed room quote, mute state and interruption handling. The two-minute walkthrough uses actual browser captures, demo details and on-screen captions.
 
 To measure audio, open a fresh conversation in Chrome with microphone access and headphones. Ask a short question, interrupt the reply with another question, end the call and inspect the dashboard. Repeat in Hindi with a matching device voice. Keep the test conditions and browser version with any timing report.
 

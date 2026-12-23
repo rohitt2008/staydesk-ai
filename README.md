@@ -4,6 +4,8 @@
 
 Aira is a bilingual voice and text receptionist for two fictional hotels. Ask about the pool, change a guest count halfway through a quote, confirm a simulated stay, then open the dashboard to see exactly what was saved.
 
+[![The Azure Bay receptionist, live transcript and three room types](docs/receptionist.webp)](https://staydesk-ai.vercel.app)
+
 ## Try it in two minutes
 
 Open the demo in Chrome. Allow about a minute for the first reply after inactivity. Use the same link throughout a session because each site has a separate visitor identity. For speech, select English or Hindi, use headphones, press **Start call** and allow microphone access. Text and the speaker button beside each reply also work independently of the microphone. Speech availability varies by device.
@@ -16,6 +18,13 @@ Open the demo in Chrome. Allow about a minute for the first reply after inactivi
 6. Open **Dashboard**. Check the reservation, resolve the request and inspect the conversation history.
 
 For a later change, enter “Modify booking AZR-XXXXXX 4826” using the actual ID. Provide the new dates and confirm. “Find booking” and “Cancel booking” also accept the ID and four digits. Use the same browser and property.
+
+### Other ways to explore
+
+- **Compare rooms.** Open **Check dates** and add a third guest. The list updates from the current inventory. Select a room to carry those dates and guests into the conversation.
+- **Test a constraint.** Ask “A room for two this weekend under ₹6,000 total”, then “Actually, up to ₹4,500 per night”. Aira recalculates the matching options.
+- **Manage a stay.** Open a reservation in **Dashboard**. You can add the stay to a calendar, change it or cancel it. Changes return to Aira for verification and confirmation. The calendar download is a snapshot and does not sync automatically.
+- **Review the interaction.** Download your current transcript or open a past conversation in **Dashboard**. Booking IDs and contact digits may be present in local downloads.
 
 **Demo data only.** No money is collected and no real hotel staff are contacted. StayDesk stores transcripts and reservation data. Never supply a real phone number, a payment card or other sensitive details.
 
@@ -39,7 +48,7 @@ node --import tsx tests/benchmark.ts
 npm run smoke
 ```
 
-The 29 TypeScript tests include five independent SQLite workers competing for the last Family Suite. The benchmark runs the same eight-turn booking and service conversation 40 times. See [test conditions and limitations](docs/evaluation.md).
+The 37 TypeScript tests include five independent SQLite workers competing for the last Family Suite. The benchmark runs the same eight-turn booking and service conversation 40 times. See [test conditions and limitations](docs/evaluation.md).
 
 ## How it works
 

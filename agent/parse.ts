@@ -187,10 +187,10 @@ export function party(s: string) {
   const adults = s.match(
     /\b(\d{1,2}) *(?:guests?|people|adults?|persons?|of us|pax|log|members?|लोग|व्यक्ति|मेहमान)/,
   );
-  const kids = s.match(/\b(\d{1,2}) *(?:kids?|children|child|बच्चे)/);
+  const kids = s.match(/\b(\d{1,2}) *(?:kids?|children|child|बच्चे|बच्चा)/);
   if (adults) return +adults[1] + Number(kids?.[1] || 0);
   const n = s.match(
-    /(?:\bfor|we(?:'re| are)|family of|party of|hum|guests?|हम) +(\d{1,2})\b(?! *(?:night|day|room|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|raat|रात|to \d|until \d|through \d|se \d|[-/]))/,
+    /(?:\bfor|we(?:'re| are|'ll be| will be)|there (?:are|will be)|make (?:that|it)|family of|party of|hum|guests?|हम) +(\d{1,2})\b(?! *(?:night|day|room|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|raat|रात|to \d|until \d|through \d|se \d|[-/]))/,
   );
   return n ? Number(n[1]) : /\b(solo|alone|just me)\b/.test(s) ? 1 : undefined;
 }
@@ -209,3 +209,20 @@ export const consent = (s: string) =>
   /yes|yeah|sure|ok|yep|haan|^ha\b|हां|हाँ|जी|confirm|go ahead|book it|cancel it|do it|पक्का|कन्फर्म|कर दीजिए|कर दो/.test(
     s,
   );
+
+// A price constraint must be explicit so a phone suffix or a year is never treated as a budget.
+export function budget(text: string) {
+  const m = text.match(
+    /(?:\b(under|below|less than|up to|at most|max(?:imum)?(?: of)?|within|budget(?: of| is)?|no more than)\s*(?:(?:₹|inr|rs\.?)\s*)?|बजट\s*(?:₹\s*)?)(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|हज़ार|हजार)\b)?/i,
+  );
+  if (!m) return;
+  const amount = Math.round(
+    Number(m[2].replaceAll(",", "")) * (m[3] ? 1000 : 1),
+  );
+  if (!Number.isSafeInteger(amount) || amount <= 0) return;
+  return {
+    amount,
+    strict: ["under", "below", "less than"].includes(m[1]),
+    nightly: /(?:per|each|every|a|\/)\s*night\b|nightly|प्रति रात/.test(text),
+  };
+}

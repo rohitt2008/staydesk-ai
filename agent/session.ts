@@ -6,10 +6,19 @@ import {
   type Stay,
   nights,
 } from "./tools";
-import { normalize, party, dates, kindOf, consent } from "./parse";
+import { normalize, party, dates, kindOf, consent, budget } from "./parse";
 import { get_hotel_information, protect, route } from "./language";
 export type Quote = Room & { left: number; total: number };
+export type Itinerary = Pick<
+  Stay,
+  "arrival" | "departure" | "kind" | "people"
+> & { price: number };
+function itinerary(s: Itinerary): Itinerary {
+  const { arrival, departure, people, kind, price } = s;
+  return { arrival, departure, people, kind, price };
+}
 export type Reply = {
+  stay?: Itinerary;
   text: string;
   tool: string;
   hi: boolean;
@@ -29,6 +38,7 @@ export type Dialog = Partial<Stay> & {
   pending?: string;
   attempts?: number;
   duration?: number;
+  limit?: ReturnType<typeof budget>;
 };
 const clear = (a: Dialog) => {
   for (const k of Object.keys(a)) delete (a as any)[k];
@@ -108,6 +118,46 @@ export async function respond(
       money(r.price),
     ].join(", ");
   const isYes = consent(s);
+  // An explicit stop during a new booking must never be a positive confirmation.
+  if (
+    a.step === "confirm" &&
+    isYes &&
+    /cancel it|confirm cancellation/.test(s) &&
+    a.action !== "cancel"
+  ) {
+    clear(a);
+    return out(
+      t("I've stopped. No booking was changed.", "कोई बदलाव नहीं किया गया।"),
+    );
+  }
+  if (
+    a.step === "confirm" &&
+    a.action === "cancel" &&
+    /book it|confirm (?:my |the )?(?:booking|reservation|changes)/.test(s)
+  ) {
+    return out(
+      t(
+        "This action cancels your reservation. Cancel it?",
+        "क्या आप अपनी बुकिंग रद्द करना चाहते हैं?",
+      ),
+      "Review details",
+      { choices: [cmd, no] },
+    );
+  }
+  if (
+    a.step === "confirm" &&
+    a.action !== "modify" &&
+    /confirm (?:the )?changes/.test(s)
+  ) {
+    clear(a);
+    return out(
+      t(
+        "No change was pending. I stopped without saving anything.",
+        "कोई बदलाव सेव नहीं किया गया।",
+      ),
+      "No change",
+    );
+  }
   const prior = a.previous;
   delete a.previous;
   if (
@@ -176,12 +226,15 @@ export async function respond(
       );
     }
     if (service) a.issue = protect(raw);
-    const room = s.match(/\b(?:room\s*(?:number\s*)?)?(\d{3})\b/)?.[1];
+    const room = s.replace(/\b(\d) +(?=\d\b)/g, "$1").match(/\b(\d{3})\b/)?.[1];
     if (!room)
       return out(
         t("Of course. What’s your room number?", "ज़रूर। आपके कमरे का नंबर क्या है?"),
         "Housekeeping",
-        { ask: "room", choices: ["204", "101"] },
+        {
+          ask: "room",
+          choices: [h.rooms[1].count >= 4 ? "204" : "202", "101"],
+        },
       );
     if (!(await d.create_service_request(a.issue!, room, key)))
       return out(
@@ -250,16 +303,20 @@ export async function respond(
           " है।",
       ),
       "Reservation " + label.toLowerCase(),
-      { id: result.id, info: details(result) },
+      { id: result.id, info: details(result), stay: itinerary(result) },
     );
   }
-  const ref = s.match(/\b(azr|pne)[\s-]*((?:\d[ -]?){6})\b/i);
+  const ref = s
+    .replace(/\ba[ .-]+z[ .-]+r\b/g, "azr")
+    .replace(/\bp[ .-]+n[ .-]+e\b/g, "pne")
+    .match(/\b(azr|pne)[\s-]*((?:\d[ -]?){6})\b/i);
   const normalizedDigits = s
     .replace(ref?.[0] || "", "")
     .replace(/(\d)[ -](?=\d)/g, "$1");
-  const pin = normalizedDigits
-    .match(/(?:^|\D)(\d{10}|\d{4})(?!\d)/)?.[1]
-    ?.slice(-4);
+  const limit = budget(s);
+  const pin = limit
+    ? undefined
+    : normalizedDigits.match(/(?:^|\D)(\d{10}|\d{4})(?!\d)/)?.[1]?.slice(-4);
   const cancel =
     /cancel(?: my| the| booking| reservation| azr| pne)|बुकिंग रद्द/.test(s) &&
     !/policy|refund|free|fee|how (?:do|can)/.test(s);
@@ -315,7 +372,7 @@ export async function respond(
           details(b) +
           ".",
         "Booking verified",
-        { id: b.id },
+        { id: b.id, stay: b.status === "Confirmed" ? itinerary(b) : undefined },
       );
     }
     a.version = b.version;
@@ -363,11 +420,38 @@ export async function respond(
       { ask: "edit" },
     );
   }
+  if (
+    a.action === "cancel" &&
+    a.step === "confirm" &&
+    /(?:change|move|instead|modify|reschedule|बदल)/.test(s)
+  ) {
+    clear(a);
+    return out(
+      t(
+        "I stopped the cancellation. To change the stay, please verify your booking again.",
+        "बुकिंग रद्द नहीं हुई। बदलाव के लिए फिर से सत्यापित करें।",
+      ),
+      "No change",
+      { choices: [t("Modify booking", "बुकिंग बदलें")] },
+    );
+  }
   const ds = dates(s),
     count = party(s),
-    kind = kindOf(s);
+    kind = kindOf(limit ? s.replace(/\bbudget\b/g, "") : s);
+  const resetLimit =
+    /show all rooms|remove (?:the )?budget|any (?:price|budget)|सभी कमरे/.test(
+      s,
+    );
+  if (resetLimit) delete a.limit;
+  if (limit) a.limit = limit;
   const duration = Number(s.match(/(\d+) *(?:nights?|raat|रात)/)?.[1] || 0);
-  const signals = ds.length || kind || count !== undefined || duration;
+  const signals =
+    ds.length ||
+    kind ||
+    count !== undefined ||
+    duration ||
+    !!limit ||
+    resetLimit;
   if (
     !signals &&
     /gym|parking|wheelchair|jacuzzi|hot tub|balcony|smoking|mini.?bar|tennis|laundry|charging|bike rental|meeting venue/.test(
@@ -398,7 +482,7 @@ export async function respond(
   }
   const relevant: string[] = [];
   for (const [topic, rx] of Object.entries({
-    early: /early check.?in|जल्दी चेक/,
+    early: /early check.?in|check.?in early|early arrival|arrive early|जल्दी चेक/,
     arrival: /check[ -]?in|चेक इन/,
     departure: /check[ -]?out|चेक आउट/,
     pool: /swim|pool|पूल/,
@@ -431,6 +515,7 @@ export async function respond(
       )
     )
       return unknown();
+    const paused = a.step === "confirm" && a.action !== "cancel";
     if (a.step === "confirm") {
       delete a.pending;
       a.step = "review";
@@ -441,6 +526,7 @@ export async function respond(
         .map((k) => get_hotel_information(h, k, hi))
         .join(" "),
       "Hotel information",
+      paused ? { choices: [t("Review booking", "बुकिंग की समीक्षा")] } : {},
     );
   }
   if (
@@ -495,6 +581,7 @@ export async function respond(
   if (
     !ds.length &&
     !duration &&
+    !limit &&
     count === undefined &&
     (/price|rates?|cost|tariff|how much|किराया|कीमत|kitna/.test(s) ||
       faq === "price")
@@ -530,6 +617,16 @@ export async function respond(
       { choices: [cmd, no] },
     );
 
+  if (a.action === "cancel") {
+    return out(
+      t(
+        "Do you want to cancel this stay? Say confirm or no.",
+        "क्या बुकिंग रद्द करें?",
+      ),
+      "Review details",
+      { choices: [cmd, no] },
+    );
+  }
   const old = a.step;
   delete a.pending;
   if (kind) a.kind = kind;
@@ -553,6 +650,20 @@ export async function respond(
   }
   if (duration) a.duration = duration;
   else if (s.includes("tonight") && ds.length === 1) a.duration = 1;
+  if (a.duration && a.duration > 30) {
+    delete a.duration;
+    delete a.departure;
+
+    a.step = a.arrival ? "departure" : "arrival";
+    return out(
+      t(
+        "Please choose a stay of 1 to 30 nights.",
+        "कृपया 1 से 30 रातों का प्रवास चुनें।",
+      ),
+      "Stay details",
+      { ask: a.step },
+    );
+  }
   if (a.duration && a.arrival && valid(a.arrival))
     a.departure = shift(a.arrival, a.duration);
   const name = guestName(raw, old === "name" && !signals && !isYes);
@@ -637,10 +748,9 @@ export async function respond(
       ["1", "2", "3", "4"],
     );
   const stay = a as Stay,
-    available = (await d.check_availability(stay, a.id)).filter((r) => r.left);
-  const match = available.find((r) => r.id === a.kind);
+    freeRooms = (await d.check_availability(stay, a.id)).filter((r) => r.left);
   const period = fmt(stay.arrival) + t(" to ", " से ") + fmt(stay.departure);
-  if (!available.length) {
+  if (!freeRooms.length) {
     delete a.arrival;
     delete a.departure;
     return ask(
@@ -651,15 +761,44 @@ export async function respond(
       ),
     );
   }
+  const ceiling = a.limit;
+  const available = ceiling
+    ? freeRooms.filter((r) => {
+        const cost = ceiling.nightly ? r.price : r.total;
+        return ceiling.strict ? cost < ceiling.amount : cost <= ceiling.amount;
+      })
+    : freeRooms;
+  if (!available.length) {
+    const lowest = Math.min(...freeRooms.map((r) => r.total));
+    a.step = "kind";
+    delete a.kind;
+    return out(
+      t(
+        "Nothing fits that budget for " +
+          period +
+          ". The lowest available total is " +
+          money(lowest) +
+          ". Would you like to see all rooms?",
+        "इस बजट में कोई कमरा नहीं मिला। सबसे कम कुल किराया " +
+          money(lowest) +
+          " है। सभी कमरे देखें?",
+      ),
+      "Budget checked",
+      { choices: [t("Show all rooms", "सभी कमरे"), no] },
+    );
+  }
+  const match = available.find((r) => r.id === a.kind);
   if (!match) {
     const sold = a.kind;
     delete a.kind;
     a.step = "kind";
     const msg = tooSmall
       ? t("You’ll need a larger room. ", "बड़ा कमरा चाहिए। ")
-      : sold
-        ? t("That room is sold out. ", "वह कमरा उपलब्ध नहीं है। ")
-        : "";
+      : sold && freeRooms.some((r) => r.id === sold)
+        ? t("That room exceeds your budget. ", "वह कमरा आपके बजट से बाहर है। ")
+        : sold
+          ? t("That room is sold out. ", "वह कमरा उपलब्ध नहीं है। ")
+          : "";
     return out(
       msg +
         t("For " + period + ", I have ", period + " के लिए ") +
@@ -711,7 +850,7 @@ export async function respond(
         "नई तारीख, मेहमानों की संख्या या कमरे का प्रकार बताइए।",
       ),
     );
-  return confirm(
+  const review = confirm(
     t(
       a.action === "modify"
         ? "Update this booking for "
@@ -725,4 +864,5 @@ export async function respond(
       a.pin +
       "?",
   );
+  return { ...review, stay: itinerary({ ...stay, price: total }) };
 }

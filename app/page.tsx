@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Expand,
   Shrink,
-  SendHorizontal,
   Globe2,
   CalendarDays,
   Waves,
@@ -23,7 +22,11 @@ import {
   UserRound,
   UsersRound,
   Info,
-  X,
+  ArrowUpRight,
+  BookOpenCheck,
+  ChevronRight,
+  Download,
+  ArrowUp,
   Check,
   CheckCheck,
   LoaderCircle,
@@ -33,7 +36,51 @@ import type { Reply } from "../agent/session";
 import { api, clock, timer } from "./client";
 import { Voice, spoken } from "./voice";
 import Dashboard from "./dashboard";
-const bars = [8, 17, 30, 22, 42, 62, 34, 18, 39, 52, 28, 15, 8];
+import Dialog from "./dialog";
+import { StayFinder, RoomPhoto, Receipt } from "./stay";
+import { consent, normalize } from "../agent/parse";
+
+const bars = [6, 12, 24, 18, 33, 48, 27, 60, 42, 22, 32, 18, 26, 13, 6];
+const ripples = Array.from({ length: 24 }, (_, i) => (
+  <path
+    key={i}
+    d={
+      "M -5 " +
+      (76 + i * 0.6) +
+      " Q 30 " +
+      (31 - i * 1.1) +
+      " 84 " +
+      (63 + i * 0.45) +
+      " T 176 " +
+      (60 - i * 0.8)
+    }
+    fill="none"
+    stroke="currentColor"
+    strokeWidth=".48"
+    opacity={0.48 - i * 0.016}
+  />
+));
+function exportChat(lines: Line[]) {
+  const content = lines
+    .map(
+      (l) =>
+        clock(l.time) +
+        " · " +
+        (l.guest ? "Guest" : "Aira") +
+        "\n" +
+        l.text +
+        (l.data?.info ? "\n" + l.data.info : ""),
+    )
+    .join("\n\n");
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/plain;charset=utf-8" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "StayDesk-" + today() + ".txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function Wave({ logo = false }: { logo?: boolean }) {
   return (
     <span className={logo ? "mark" : "sound"} aria-hidden>
@@ -100,9 +147,10 @@ export default function Page() {
     opening = useRef<Promise<{ call: string; voice: boolean }> | null>(null),
     stream = useRef<HTMLDivElement>(null),
     sending = useRef(false),
+    queued = useRef<{ text: string; at: number; barge?: number }[]>([]),
     generation = useRef(0),
     language = useRef(lang);
-  const last = lines.at(-1)?.data;
+  const last = session.current ? lines.at(-1)?.data : undefined;
   const [slowStart, setSlowStart] = useState(false);
   const connecting = (busy || status === "Connecting") && !session.current;
   useEffect(() => {
@@ -141,6 +189,7 @@ export default function Page() {
     window.speechSynthesis?.cancel();
     speech.current?.close();
     speech.current = null;
+    queued.current = [];
     setActive(false);
     setStatus("Available");
     setPartial("");
@@ -156,6 +205,7 @@ export default function Page() {
     generation.current++;
     sending.current = false;
     setBusy(false);
+    setRetry(null);
   }
   function reset() {
     end();
@@ -168,6 +218,13 @@ export default function Page() {
     setMenu("");
     setDate("");
   }
+  useEffect(() => {
+    // A single database readiness request can overlap a cold start with reading the greeting.
+    void fetch("/healthz", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(90000),
+    }).catch(() => {});
+  }, []);
   useEffect(() => {
     setWelcome(now());
     const down = (e: KeyboardEvent) => {
@@ -254,6 +311,12 @@ export default function Page() {
     setPartial("");
     setDraft("");
     if (!id) add(text);
+    if (window.innerWidth <= 760 && !expanded)
+      requestAnimationFrame(() =>
+        stream.current
+          ?.closest(".transcript")
+          ?.scrollIntoView({ block: "nearest" }),
+      );
     const key = id || crypto.randomUUID();
     try {
       const mode = speech.current ? "Voice" : "Chat";
@@ -270,16 +333,55 @@ export default function Page() {
       add(reply.text, reply);
       if (barge !== undefined)
         api(h.id, "metric", { call, key, interruption: barge }).catch(() => {});
-      speech.current?.speak(reply.text, reply.hi, key, at);
+      if (
+        !queued.current.length ||
+        reply.id ||
+        consent(normalize(queued.current[0].text))
+      )
+        speech.current?.speak(reply.text, reply.hi, key, at);
     } catch (e: any) {
       if (run === generation.current) {
+        if (/^Session (not found|ended)/i.test(e.message)) {
+          end();
+          setError(
+            trans(
+              "This session has expired. Check the dashboard before starting a new chat.",
+              "यह सत्र समाप्त हो गया। नई बातचीत से पहले डैशबोर्ड देखें।",
+            ),
+          );
+          return;
+        }
         setError(e.message || "Please retry.");
+        if (queued.current.length)
+          setDraft(
+            queued.current
+              .map((x) => x.text)
+              .join(" ")
+              .slice(0, 400),
+          );
+        queued.current = [];
         setRetry({ text, key });
       }
     } finally {
       if (run === generation.current) {
         sending.current = false;
-        setBusy(false);
+        const next = queued.current.shift();
+        // Consent overheard before a read-back must not authorize the pending write.
+        if (next && !consent(normalize(next.text)))
+          void send(next.text, undefined, next.at, next.barge);
+        else {
+          setBusy(false);
+          if (next) {
+            setDraft(
+              [next, ...queued.current]
+                .map((item) => item.text)
+                .join(" ")
+                .slice(0, 400),
+            );
+            queued.current = [];
+            setPartial("");
+          }
+        }
       }
     }
   }
@@ -293,7 +395,15 @@ export default function Page() {
     const voice = new Voice({
       status: setStatus,
       interim: setPartial,
-      say: (s, e, b) => send(s, undefined, e, b),
+      say: (text, at, barge) => {
+        if (speech.current !== voice) return;
+        if (sending.current) {
+          queued.current.push({ text, at, barge });
+          setPartial(text);
+          return;
+        }
+        void send(text, undefined, at, barge);
+      },
       error: (m) => {
         if (speech.current !== voice) return;
         closeVoice();
@@ -351,7 +461,7 @@ export default function Page() {
   const quick = [
     {
       icon: <CalendarDays />,
-      title: trans("Check room availability", "कमरा देखें"),
+      title: trans("Check availability", "कमरा देखें"),
       q: trans(
         "Do you have a room for two this weekend?",
         "इस वीकेंड दो लोगों के लिए कमरा चाहिए।",
@@ -364,13 +474,25 @@ export default function Page() {
     },
     {
       icon: <ConciergeBell />,
-      title: trans("Request housekeeping", "हाउसकीपिंग"),
+      title: trans("Housekeeping", "हाउसकीपिंग"),
       q: trans("Can I request housekeeping?", "मुझे हाउसकीपिंग चाहिए।"),
     },
+    {
+      icon: <BookOpenCheck />,
+      title: trans("Find my booking", "मेरी बुकिंग"),
+      q: trans("Find my booking", "मेरी बुकिंग"),
+    },
   ];
+  const welcomeLine: Line = { text: greeting(h, hi), time: welcome };
+  const atDesk = (message: string) => {
+    go("desk");
+    void send(message);
+    if (window.innerWidth > 760) window.scrollTo({ top: 0 });
+  };
   const selection = h.rooms.find((r) => r.id === modal);
   return (
     <div
+      data-hotel={h.id}
       className="site"
       onClick={(e) => {
         if (!(e.target as Element).closest(".picker")) setMenu("");
@@ -379,7 +501,9 @@ export default function Page() {
       <header>
         <div className="bound header">
           <button className="brand" onClick={() => go("desk")}>
-            <Wave logo />
+            <span className="logo">
+              <Wave logo />
+            </span>
             <span>
               StayDesk <em>AI</em>
             </span>
@@ -484,6 +608,9 @@ export default function Page() {
                 >
                   <div className="orb">
                     <div className="mist" />
+                    <svg className="ripples" viewBox="0 0 160 160" aria-hidden>
+                      {ripples}
+                    </svg>
                     <Wave />
                   </div>
                 </div>
@@ -532,12 +659,21 @@ export default function Page() {
               )}
               <section
                 className={"panel transcript " + (expanded ? "expanded" : "")}
+                aria-label="Conversation with Aira"
               >
                 <div className="transHeader">
                   <h2>
                     <MessageSquareText /> {trans("Live transcript", "बातचीत")}
                   </h2>
                   <div>
+                    {lines.length > 0 && (
+                      <IconButton
+                        label="Download transcript"
+                        action={() => exportChat([welcomeLine, ...lines])}
+                      >
+                        <Download />
+                      </IconButton>
+                    )}
                     <IconButton
                       label="New conversation"
                       action={() =>
@@ -556,11 +692,25 @@ export default function Page() {
                     </IconButton>
                   </div>
                 </div>
+                {active && (
+                  <div className="compactCall">
+                    <AudioLines />{" "}
+                    <span>
+                      {topStatus} · {timer(elapsed)}
+                    </span>
+                    <IconButton
+                      label={mute ? "Resume microphone" : "Silence microphone"}
+                      action={flipMic}
+                    >
+                      {mute ? <MicOff /> : <Mic />}
+                    </IconButton>
+                    <IconButton label="Hang up" action={end}>
+                      <PhoneOff />
+                    </IconButton>
+                  </div>
+                )}
                 <div className="stream" ref={stream} role="log">
-                  {[
-                    { text: greeting(h, hi), time: welcome } as Line,
-                    ...lines,
-                  ].map((line, i) => (
+                  {[welcomeLine, ...lines].map((line, i) => (
                     <div
                       key={i}
                       className={"line " + (line.guest ? "guest" : "")}
@@ -582,9 +732,23 @@ export default function Page() {
                           </button>
                         )}
                         <p>{line.text}</p>
-                        {line.data?.info && (
-                          <small className="more">{line.data.info}</small>
-                        )}
+                        {line.data?.stay &&
+                          line.data.tool !== "Reservation cancelled" &&
+                          (line.data.id ||
+                            (i === lines.length &&
+                              last?.tool === "Review details")) && (
+                            <Receipt
+                              h={h}
+                              stay={line.data.stay}
+                              id={line.data.id}
+                              hi={hi}
+                            />
+                          )}
+                        {line.data?.info &&
+                          (!line.data.stay ||
+                            line.data.tool === "Reservation cancelled") && (
+                            <small className="more">{line.data.info}</small>
+                          )}
                         {line.data &&
                           ![
                             "Stay details",
@@ -623,7 +787,16 @@ export default function Page() {
                         </button>
                       ))}
                       {last.choices?.map((choice) => (
-                        <button key={choice} onClick={() => send(choice)}>
+                        <button
+                          className={
+                            last.tool === "Review details" &&
+                            choice === last.choices?.[0]
+                              ? "approve"
+                              : ""
+                          }
+                          key={choice}
+                          onClick={() => send(choice)}
+                        >
                           {choice}
                         </button>
                       ))}
@@ -668,6 +841,7 @@ export default function Page() {
                         <button key={q.title} onClick={() => send(q.q)}>
                           {q.icon}
                           {q.title}
+                          <ArrowUpRight />
                         </button>
                       ))}
                     </div>
@@ -680,51 +854,70 @@ export default function Page() {
                     send(draft);
                   }}
                 >
+                  <button
+                    type="button"
+                    className="find"
+                    title="Find a room"
+                    aria-label="Find a room"
+                    onClick={() => setModal("planner")}
+                    disabled={busy}
+                  >
+                    <CalendarDays />
+                  </button>
                   <input
                     aria-label="Message Aira"
                     maxLength={400}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={trans("Type a message…", "संदेश लिखें…")}
+                    placeholder={trans("Message Aira…", "संदेश लिखें…")}
                   />
                   <button
                     aria-label="Send message"
                     disabled={!draft.trim() || busy}
                   >
-                    {busy ? (
-                      <LoaderCircle className="spin" />
-                    ) : (
-                      <SendHorizontal />
-                    )}
+                    {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
                   </button>
                 </form>
               </section>
             </div>
             <div className="roomHead">
-              <h2>Rooms &amp; rates</h2>
-              <button onClick={() => setModal("policies")}>
-                <Info />
-                Property details
-              </button>
+              <h2>{trans("Rooms & rates", "कमरे और किराया")}</h2>
+              <div className="roomActions">
+                <button onClick={() => setModal("policies")}>
+                  <Info />
+                  {trans("Property details", "होटल की जानकारी")}
+                </button>
+                <button
+                  className="datesButton"
+                  onClick={() => setModal("planner")}
+                >
+                  <CalendarDays />
+                  {trans("Check dates", "तारीख देखें")}
+                </button>
+              </div>
             </div>
             <section className="rooms">
-              {h.rooms.map((r, i) => (
+              {h.rooms.map((r) => (
                 <button
                   className="panel room"
                   key={r.id}
                   onClick={() => setModal(r.id)}
                 >
-                  <span className={"roomPic pic" + i} />
+                  <RoomPhoto room={r} />
                   <span className="roomText">
                     <strong>{r.label}</strong>
                     <small>
                       <UsersRound />
-                      Up to {r.capacity} guests
+                      {trans(
+                        "Up to " + r.capacity + " guests",
+                        r.capacity + " मेहमान",
+                      )}
                     </small>
                     <span>
-                      <b>{money(r.price)}</b> / night
+                      <b>{money(r.price)}</b> {trans("/ night", "/ रात")}
                     </span>
                   </span>
+                  <ChevronRight className="roomArrow" />
                 </button>
               ))}
             </section>
@@ -734,6 +927,8 @@ export default function Page() {
             key={h.id}
             hotel={h}
             onOpen={() => go("desk")}
+            onManage={atDesk}
+            busy={busy}
             active={active}
             end={end}
           />
@@ -750,99 +945,75 @@ export default function Page() {
         </footer>
       </main>
       {modal && (
-        <div className="backdrop above" onClick={() => setModal("")}>
-          <section
-            className={"panel modal " + (modal === "tour" ? "theater" : "")}
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <IconButton label="Close" action={() => setModal("")}>
-              <X />
-            </IconButton>
-            {modal === "tour" ? (
-              <>
-                <h2>StayDesk walkthrough</h2>
-                <p>A simulated booking in text mode</p>
-                <video
-                  autoPlay
-                  controls
-                  playsInline
-                  src="/staydesk-tour.mp4"
-                  aria-label="Two-minute text session walkthrough"
-                />
-              </>
-            ) : selection ? (
-              <>
-                <div className={"roomPic pic" + h.rooms.indexOf(selection)} />
-                <h2>{selection.label}</h2>
-                <p>{selection.detail}</p>
-                <p>
-                  Up to {selection.capacity} guests · Includes breakfast and
-                  Wi-Fi
-                </p>
-                <h3>{money(selection.price)} per night</h3>
-                <button
-                  className="primary"
-                  onClick={() =>
-                    send(
-                      trans(
-                        "Check availability for a " + selection.label,
-                        selection.label + " चाहिए",
-                      ),
-                    )
-                  }
-                >
-                  Check availability
-                </button>
-              </>
-            ) : modal === "policies" ? (
-              <>
-                <h2>{h.name}</h2>
-                <p>{h.location} · Fictional property</p>
-                {policies(h).map(([k, v]) => (
-                  <div className="row" key={k}>
-                    <span>{k}</span>
-                    <b>{v}</b>
-                  </div>
-                ))}
-              </>
-            ) : modal === "reset" ? (
-              <>
-                <h2>Start a new conversation?</h2>
-                <p>
-                  This ends the current session. Saved bookings, requests and
-                  history will remain in your dashboard.
-                </p>
-                <button className="primary" onClick={reset}>
-                  New conversation
-                </button>
-              </>
-            ) : (
-              <>
-                <h2>About this demo</h2>
-                <p>
-                  Try a room enquiry by voice or text. Use a fictional name and
-                  four made-up phone digits, like 4826. Keep the digits and
-                  booking ID together to look up, change or cancel a stay.
-                </p>
-                <p>
-                  Open in Chrome with a microphone for browser speech. Your
-                  browser may send audio to its speech service. Use headphones
-                  for easier interruptions. Speech support varies by language
-                  and device.
-                </p>
-                <p>
-                  This demo stores conversations and bookings on the server
-                  under a random browser ID. Only this browser profile can see
-                  your dashboard. Don’t enter personal or payment information.
-                  Staff requests are simulated and cannot reach emergency
-                  services.
-                </p>
-              </>
-            )}
-          </section>
-        </div>
+        <Dialog
+          onClose={() => setModal("")}
+          className={modal === "tour" ? "theater" : ""}
+        >
+          {modal === "tour" ? (
+            <>
+              <h2 id="dialog-title">StayDesk walkthrough</h2>
+              <p>A simulated booking in text mode</p>
+              <video
+                autoPlay
+                controls
+                playsInline
+                src="/staydesk-tour.mp4"
+                aria-label="Two-minute text session walkthrough"
+              />
+            </>
+          ) : selection || modal === "planner" ? (
+            <StayFinder
+              h={h}
+              selected={selection}
+              hi={hi}
+              send={atDesk}
+              busy={busy}
+            />
+          ) : modal === "policies" ? (
+            <>
+              <h2 id="dialog-title">{h.name}</h2>
+              <p>{h.location} · Fictional property</p>
+              {policies(h).map(([k, v]) => (
+                <div className="row" key={k}>
+                  <span>{k}</span>
+                  <b>{v}</b>
+                </div>
+              ))}
+            </>
+          ) : modal === "reset" ? (
+            <>
+              <h2 id="dialog-title">Start a new conversation?</h2>
+              <p>
+                This ends the current session. Saved bookings, requests and
+                history will remain in your dashboard.
+              </p>
+              <button className="primary" onClick={reset}>
+                New conversation
+              </button>
+            </>
+          ) : (
+            <>
+              <h2 id="dialog-title">About this demo</h2>
+              <p>
+                Try a room enquiry by voice or text. Use a fictional name and
+                four made-up phone digits, like 4826. Keep the digits and
+                booking ID together to look up, change or cancel a stay.
+              </p>
+              <p>
+                Open in Chrome with a microphone for browser speech. Your
+                browser may send audio to its speech service. Use headphones for
+                easier interruptions. Speech support varies by language and
+                device.
+              </p>
+              <p>
+                This demo stores conversations and bookings on the server under
+                a random browser ID. Use this browser profile to see your
+                dashboard. Don’t enter personal or payment information. Staff
+                requests are simulated and cannot reach emergency services.
+              </p>
+            </>
+          )}
+        </Dialog>
       )}
     </div>
   );
